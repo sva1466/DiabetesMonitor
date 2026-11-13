@@ -1,0 +1,35 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer components {
+  /* Основная структура экрана */
+  .screen {
+    @apply flex-1 bg-background;
+  }
+
+  /* Стандартная карточка */
+  .card {
+    @apply rounded-2xl bg-surface p-5 shadow-sm;
+  }
+
+  /* Заголовок */
+  .heading {
+    @apply text-2xl font-bold text-text;
+  }
+
+  /* Второстепенный текст */
+  .text-muted {
+    @apply text-sm text-textSecondary;
+  }
+
+  /* Основная кнопка */
+  .button-primary {
+    @apply items-center rounded-xl bg-primary py-4;
+  }
+
+  /* Второстепенная кнопка */
+  .button-secondary {
+    @apply items-center rounded-xl border border-border py-4;
+  }
+}
