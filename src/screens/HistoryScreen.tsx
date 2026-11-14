@@ -17,6 +17,7 @@ import {
   getGlucoseMeasurements,
   updateGlucoseMeasurement,
   type GlucoseMeasurementData,
+  type GlucoseMeasurementTag,
 } from '../services/glucoseService';
 
 import {
@@ -25,6 +26,8 @@ import {
   parseGlucoseValue,
   sanitizeGlucoseInput,
 } from '../utils/glucoseValidation';
+
+import { getGlucoseTagLabel } from '../utils/glucoseLabels';
 
 import { Button, Card, Text } from '../components/ui';
 
@@ -48,6 +51,9 @@ function HistoryScreen() {
   const [editingMeasurement, setEditingMeasurement] =
     useState<GlucoseMeasurementData | null>(null);
   const [editedValue, setEditedValue] = useState('');
+  const [selectedTag, setSelectedTag] = useState<GlucoseMeasurementTag | null>(
+    null,
+  );
   const [isSaving, setIsSaving] = useState(false);
 
   const [selectedFilter, setSelectedFilter] = useState<HistoryFilter>('all');
@@ -109,6 +115,7 @@ function HistoryScreen() {
   const handleEditPress = (measurement: GlucoseMeasurementData) => {
     setEditingMeasurement(measurement);
     setEditedValue(String(measurement.value));
+    setSelectedTag(measurement.tag);
   };
 
   // Сохраняем изменённое значение
@@ -130,12 +137,20 @@ function HistoryScreen() {
     try {
       setIsSaving(true);
 
-      await updateGlucoseMeasurement(editingMeasurement.id, newValue);
+      await updateGlucoseMeasurement(
+        editingMeasurement.id,
+        newValue,
+        selectedTag,
+      );
 
       setMeasurements(currentMeasurements =>
         currentMeasurements.map(measurement =>
           measurement.id === editingMeasurement.id
-            ? { ...measurement, value: newValue }
+            ? {
+                ...measurement,
+                value: newValue,
+                tag: selectedTag,
+              }
             : measurement,
         ),
       );
@@ -210,6 +225,10 @@ function HistoryScreen() {
               {formattedDate}
             </Text>
 
+            <Text variant="secondary" className="mt-2">
+              Контекст: {getGlucoseTagLabel(item.tag)}
+            </Text>
+
             <Text variant="secondary" className="mt-1">
               {formattedTime}
             </Text>
@@ -223,6 +242,35 @@ function HistoryScreen() {
             </RNText>
           </RNText>
         </View>
+
+        {/* Дополнительная информация */}
+        {(item.breadUnits !== null || item.insulinUnits !== null) && (
+          <View className="mt-4 gap-2 rounded-xl bg-surface p-3">
+            {item.breadUnits !== null && (
+              <View className="flex-row items-center justify-between">
+                <RNText className="text-sm text-textSecondary">Питание</RNText>
+
+                <RNText className="font-semibold text-text">
+                  {item.breadUnits.toLocaleString('ru-RU')} ХЕ
+                </RNText>
+              </View>
+            )}
+
+            {item.insulinUnits !== null && (
+              <View className="flex-row items-center justify-between">
+                <RNText className="text-sm text-textSecondary">Инсулин</RNText>
+
+                <RNText className="font-semibold text-text">
+                  {item.insulinUnits.toLocaleString('ru-RU')} ЕД
+                  {' · '}
+                  {item.insulinType === 'short'
+                    ? 'Короткий'
+                    : 'Пролонгированный'}
+                </RNText>
+              </View>
+            )}
+          </View>
+        )}
 
         <View className="mt-4 flex-row gap-3">
           <Pressable
@@ -347,6 +395,52 @@ function HistoryScreen() {
             <Text variant="secondary" className="mt-2">
               Единица измерения: ммоль/л
             </Text>
+
+            <View className="mt-5">
+              <RNText className="mb-3 font-semibold text-text">
+                Контекст измерения
+              </RNText>
+
+              <View className="flex-row flex-wrap gap-2">
+                {[
+                  { label: 'До еды', value: 'before_meal' },
+                  { label: 'После еды', value: 'after_meal' },
+                  { label: 'Перед сном', value: 'before_sleep' },
+                ].map(option => {
+                  const isSelected = selectedTag === option.value;
+
+                  return (
+                    <Pressable
+                      key={option.value}
+                      onPress={() =>
+                        setSelectedTag(
+                          isSelected
+                            ? null
+                            : (option.value as GlucoseMeasurementTag),
+                        )
+                      }
+                      className={`rounded-xl border px-3 py-2 ${
+                        isSelected
+                          ? 'border-primary bg-primary'
+                          : 'border-border bg-surface'
+                      }`}
+                    >
+                      <RNText
+                        className={`text-sm font-semibold ${
+                          isSelected ? 'text-white' : 'text-text'
+                        }`}
+                      >
+                        {option.label}
+                      </RNText>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <RNText className="mt-2 text-sm text-textSecondary">
+                Повторное нажатие снимает выбор.
+              </RNText>
+            </View>
 
             <View className="mt-6 gap-3">
               <Button

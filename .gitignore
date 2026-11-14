@@ -85,3 +85,8 @@ build-error.txt
 
 # Ruby bundle
 /vendor/
+
+# Local database backups and diagnostic scripts
+/backups/
+/db_backup/
+/check_database.py

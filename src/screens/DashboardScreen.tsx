@@ -11,6 +11,8 @@ import {
   type GlucoseMeasurementData,
 } from '../services/glucoseService';
 
+import { getGlucoseTagLabel } from '../utils/glucoseLabels';
+
 import { Button, Card, Text } from '../components/ui';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Dashboard'>;
@@ -87,6 +89,44 @@ function DashboardScreen({ navigation }: Props) {
                   ммоль/л
                 </RNText>
               </RNText>
+
+              <Text variant="secondary" className="mt-2">
+                Контекст: {getGlucoseTagLabel(measurement.tag)}
+              </Text>
+
+              {/* Дополнительная информация */}
+              {(measurement.breadUnits !== null ||
+                measurement.insulinUnits !== null) && (
+                <View className="mt-4 gap-2 rounded-xl bg-surface p-3">
+                  {measurement.breadUnits !== null && (
+                    <View className="flex-row items-center justify-between">
+                      <RNText className="text-sm text-textSecondary">
+                        Питание
+                      </RNText>
+
+                      <RNText className="font-semibold text-text">
+                        {measurement.breadUnits.toLocaleString('ru-RU')} ХЕ
+                      </RNText>
+                    </View>
+                  )}
+
+                  {measurement.insulinUnits !== null && (
+                    <View className="flex-row items-center justify-between">
+                      <RNText className="text-sm text-textSecondary">
+                        Инсулин
+                      </RNText>
+
+                      <RNText className="font-semibold text-text">
+                        {measurement.insulinUnits.toLocaleString('ru-RU')} ЕД
+                        {' · '}
+                        {measurement.insulinType === 'short'
+                          ? 'Короткий'
+                          : 'Пролонгированный'}
+                      </RNText>
+                    </View>
+                  )}
+                </View>
+              )}
 
               <Text variant="secondary" className="mt-2">
                 {formattedDate}
