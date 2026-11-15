@@ -1,8 +1,29 @@
 import { appSchema, tableSchema } from '@nozbe/watermelondb';
 
 export const databaseSchema = appSchema({
-  version: 2,
+  version: 3,
   tables: [
+    tableSchema({
+      name: 'patients',
+      columns: [
+        {
+          name: 'target_min',
+          type: 'number',
+          isOptional: true,
+        },
+        {
+          name: 'target_max',
+          type: 'number',
+          isOptional: true,
+        },
+        {
+          name: 'alarm_threshold',
+          type: 'number',
+          isOptional: true,
+        },
+      ],
+    }),
+
     tableSchema({
       name: 'glucose_measurements',
       columns: [
@@ -23,6 +44,12 @@ export const databaseSchema = appSchema({
           name: 'source',
           type: 'string',
           isOptional: true,
+        },
+        {
+          name: 'patient_id',
+          type: 'string',
+          isOptional: true,
+          isIndexed: true,
         },
       ],
     }),
@@ -50,6 +77,12 @@ export const databaseSchema = appSchema({
           isOptional: true,
           isIndexed: true,
         },
+        {
+          name: 'patient_id',
+          type: 'string',
+          isOptional: true,
+          isIndexed: true,
+        },
       ],
     }),
 
@@ -70,6 +103,12 @@ export const databaseSchema = appSchema({
         },
         {
           name: 'measurement_id',
+          type: 'string',
+          isOptional: true,
+          isIndexed: true,
+        },
+        {
+          name: 'patient_id',
           type: 'string',
           isOptional: true,
           isIndexed: true,

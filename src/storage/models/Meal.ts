@@ -11,4 +11,6 @@ export default class Meal extends Model {
   @date('eaten_at') eatenAt!: Date;
 
   @field('measurement_id') measurementId!: string | null;
+
+  @field('patient_id') patientId!: string | null;
 }

@@ -7,6 +7,7 @@ import { migrations } from './migrations';
 import GlucoseMeasurement from './models/GlucoseMeasurement';
 import Meal from './models/Meal';
 import InsulinDose from './models/InsulinDose';
+import Patient from './models/Patient';
 
 // Создаём адаптер для локальной SQLite-базы
 const adapter = new SQLiteAdapter({
@@ -23,5 +24,5 @@ const adapter = new SQLiteAdapter({
 // Создаём экземпляр базы данных
 export const database = new Database({
   adapter,
-  modelClasses: [GlucoseMeasurement, Meal, InsulinDose],
+  modelClasses: [Patient, GlucoseMeasurement, Meal, InsulinDose],
 });

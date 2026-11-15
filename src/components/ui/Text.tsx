@@ -23,7 +23,11 @@ function Text({
   };
 
   return (
-    <RNText {...props} className={`${variantStyles[variant]} ${className}`}>
+    <RNText
+      {...props}
+      className={`${variantStyles[variant]} ${className}`}
+      style={[{ fontFamily: 'Roboto' }, props.style]}
+    >
       {children}
     </RNText>
   );

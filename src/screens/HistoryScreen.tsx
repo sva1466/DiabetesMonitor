@@ -4,13 +4,13 @@ import {
   FlatList,
   Modal,
   Pressable,
+  ScrollView,
   StatusBar,
   Text as RNText,
   TextInput,
   View,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
   deleteGlucoseMeasurement,
@@ -18,6 +18,8 @@ import {
   updateGlucoseMeasurement,
   type GlucoseMeasurementData,
   type GlucoseMeasurementTag,
+  type GlucoseMeasurementContext,
+  type InsulinType,
 } from '../services/glucoseService';
 
 import {
@@ -29,7 +31,7 @@ import {
 
 import { getGlucoseTagLabel } from '../utils/glucoseLabels';
 
-import { Button, Card, Text } from '../components/ui';
+import { Badge, Button, Card, Text } from '../components/ui';
 
 // Доступные периоды фильтрации
 type HistoryFilter = 'all' | 'today' | '7days' | '30days';
@@ -48,12 +50,21 @@ function HistoryScreen() {
   );
   const [isLoading, setIsLoading] = useState(true);
 
+  // Данные редактируемого измерения
   const [editingMeasurement, setEditingMeasurement] =
     useState<GlucoseMeasurementData | null>(null);
+
   const [editedValue, setEditedValue] = useState('');
   const [selectedTag, setSelectedTag] = useState<GlucoseMeasurementTag | null>(
     null,
   );
+
+  // Дополнительный контекст
+  const [editedBreadUnits, setEditedBreadUnits] = useState('');
+  const [editedInsulinUnits, setEditedInsulinUnits] = useState('');
+  const [selectedInsulinType, setSelectedInsulinType] =
+    useState<InsulinType | null>(null);
+
   const [isSaving, setIsSaving] = useState(false);
 
   const [selectedFilter, setSelectedFilter] = useState<HistoryFilter>('all');
@@ -116,9 +127,19 @@ function HistoryScreen() {
     setEditingMeasurement(measurement);
     setEditedValue(String(measurement.value));
     setSelectedTag(measurement.tag);
+
+    setEditedBreadUnits(
+      measurement.breadUnits !== null ? String(measurement.breadUnits) : '',
+    );
+
+    setEditedInsulinUnits(
+      measurement.insulinUnits !== null ? String(measurement.insulinUnits) : '',
+    );
+
+    setSelectedInsulinType(measurement.insulinType);
   };
 
-  // Сохраняем изменённое значение
+  // Сохраняем изменённое измерение и дополнительный контекст
   const handleSaveEdit = async () => {
     if (!editingMeasurement) {
       return;
@@ -134,6 +155,42 @@ function HistoryScreen() {
       return;
     }
 
+    // Преобразуем необязательные значения в числа
+    const parseOptionalNumber = (value: string): number | null => {
+      if (value.trim() === '') {
+        return null;
+      }
+
+      const parsed = Number(value.replace(',', '.'));
+
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : NaN;
+    };
+
+    const breadUnits = parseOptionalNumber(editedBreadUnits);
+    const insulinUnits = parseOptionalNumber(editedInsulinUnits);
+
+    if (Number.isNaN(breadUnits) || Number.isNaN(insulinUnits)) {
+      Alert.alert(
+        'Некорректные данные',
+        'Количество ХЕ и инсулина должно быть положительным числом.',
+      );
+      return;
+    }
+
+    if (insulinUnits !== null && selectedInsulinType === null) {
+      Alert.alert(
+        'Не выбран тип инсулина',
+        'Выберите короткий или пролонгированный инсулин.',
+      );
+      return;
+    }
+
+    const context: GlucoseMeasurementContext = {
+      breadUnits,
+      insulinUnits,
+      insulinType: insulinUnits !== null ? selectedInsulinType : null,
+    };
+
     try {
       setIsSaving(true);
 
@@ -141,8 +198,10 @@ function HistoryScreen() {
         editingMeasurement.id,
         newValue,
         selectedTag,
+        context,
       );
 
+      // Обновляем данные на экране
       setMeasurements(currentMeasurements =>
         currentMeasurements.map(measurement =>
           measurement.id === editingMeasurement.id
@@ -150,6 +209,9 @@ function HistoryScreen() {
                 ...measurement,
                 value: newValue,
                 tag: selectedTag,
+                breadUnits,
+                insulinUnits,
+                insulinType: context.insulinType ?? null,
               }
             : measurement,
         ),
@@ -225,9 +287,9 @@ function HistoryScreen() {
               {formattedDate}
             </Text>
 
-            <Text variant="secondary" className="mt-2">
-              Контекст: {getGlucoseTagLabel(item.tag)}
-            </Text>
+            <View className="mt-2">
+              <Badge variant="outline">{getGlucoseTagLabel(item.tag)}</Badge>
+            </View>
 
             <Text variant="secondary" className="mt-1">
               {formattedTime}
@@ -250,9 +312,9 @@ function HistoryScreen() {
               <View className="flex-row items-center justify-between">
                 <RNText className="text-sm text-textSecondary">Питание</RNText>
 
-                <RNText className="font-semibold text-text">
+                <Badge variant="secondary">
                   {item.breadUnits.toLocaleString('ru-RU')} ХЕ
-                </RNText>
+                </Badge>
               </View>
             )}
 
@@ -260,13 +322,13 @@ function HistoryScreen() {
               <View className="flex-row items-center justify-between">
                 <RNText className="text-sm text-textSecondary">Инсулин</RNText>
 
-                <RNText className="font-semibold text-text">
+                <Badge variant="secondary">
                   {item.insulinUnits.toLocaleString('ru-RU')} ЕД
                   {' · '}
                   {item.insulinType === 'short'
                     ? 'Короткий'
                     : 'Пролонгированный'}
-                </RNText>
+                </Badge>
               </View>
             )}
           </View>
@@ -296,7 +358,7 @@ function HistoryScreen() {
   };
 
   return (
-    <SafeAreaView className="screen">
+    <View className="flex-1 bg-background">
       <StatusBar barStyle="dark-content" />
 
       <View className="flex-1 p-6">
@@ -368,98 +430,203 @@ function HistoryScreen() {
         visible={editingMeasurement !== null}
         transparent
         animationType="fade"
-        onRequestClose={() => setEditingMeasurement(null)}
+        onRequestClose={() => {
+          if (!isSaving) {
+            setEditingMeasurement(null);
+          }
+        }}
       >
         <View className="flex-1 items-center justify-center bg-black/40 p-6">
-          <View className="w-full rounded-2xl bg-white p-6">
-            <RNText className="text-xl font-bold text-text">
-              Изменение измерения
-            </RNText>
-
-            <Text variant="secondary" className="mt-2">
-              Введите новое значение глюкозы
-            </Text>
-
-            <TextInput
-              className="mt-5 rounded-xl border border-border px-4 py-3 text-lg text-text"
-              value={editedValue}
-              onChangeText={text => setEditedValue(sanitizeGlucoseInput(text))}
-              keyboardType="decimal-pad"
-              maxLength={5}
-              placeholder="Например, 5.6"
-              placeholderTextColor="#9CA3AF"
-              editable={!isSaving}
-              autoFocus
-            />
-
-            <Text variant="secondary" className="mt-2">
-              Единица измерения: ммоль/л
-            </Text>
-
-            <View className="mt-5">
-              <RNText className="mb-3 font-semibold text-text">
-                Контекст измерения
+          <ScrollView
+            className="w-full"
+            contentContainerStyle={{
+              flexGrow: 1,
+              justifyContent: 'center',
+            }}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <View className="w-full rounded-2xl bg-white p-6">
+              <RNText className="text-xl font-bold text-text">
+                Изменение измерения
               </RNText>
 
-              <View className="flex-row flex-wrap gap-2">
-                {[
-                  { label: 'До еды', value: 'before_meal' },
-                  { label: 'После еды', value: 'after_meal' },
-                  { label: 'Перед сном', value: 'before_sleep' },
-                ].map(option => {
-                  const isSelected = selectedTag === option.value;
+              <Text variant="secondary" className="mt-2">
+                Введите новое значение глюкозы
+              </Text>
 
-                  return (
-                    <Pressable
-                      key={option.value}
-                      onPress={() =>
-                        setSelectedTag(
+              {/* Уровень глюкозы */}
+              <TextInput
+                className="mt-5 rounded-xl border border-border px-4 py-3 text-lg text-text"
+                value={editedValue}
+                onChangeText={text =>
+                  setEditedValue(sanitizeGlucoseInput(text))
+                }
+                keyboardType="decimal-pad"
+                maxLength={5}
+                placeholder="Например, 5.6"
+                placeholderTextColor="#9CA3AF"
+                editable={!isSaving}
+                autoFocus
+              />
+
+              <Text variant="secondary" className="mt-2">
+                Единица измерения: ммоль/л
+              </Text>
+
+              {/* Контекст измерения */}
+              <View className="mt-5">
+                <RNText className="mb-3 font-semibold text-text">
+                  Контекст измерения
+                </RNText>
+
+                <View className="flex-row flex-wrap gap-2">
+                  {[
+                    { label: 'До еды', value: 'before_meal' },
+                    { label: 'После еды', value: 'after_meal' },
+                    { label: 'Перед сном', value: 'before_sleep' },
+                  ].map(option => {
+                    const isSelected = selectedTag === option.value;
+
+                    return (
+                      <Pressable
+                        key={option.value}
+                        onPress={() =>
+                          setSelectedTag(
+                            isSelected
+                              ? null
+                              : (option.value as GlucoseMeasurementTag),
+                          )
+                        }
+                        disabled={isSaving}
+                        className={`rounded-xl border px-3 py-2 ${
                           isSelected
-                            ? null
-                            : (option.value as GlucoseMeasurementTag),
-                        )
-                      }
-                      className={`rounded-xl border px-3 py-2 ${
-                        isSelected
-                          ? 'border-primary bg-primary'
-                          : 'border-border bg-surface'
-                      }`}
-                    >
-                      <RNText
-                        className={`text-sm font-semibold ${
-                          isSelected ? 'text-white' : 'text-text'
+                            ? 'border-primary bg-primary'
+                            : 'border-border bg-surface'
                         }`}
                       >
-                        {option.label}
-                      </RNText>
-                    </Pressable>
-                  );
-                })}
+                        <RNText
+                          className={`text-sm font-semibold ${
+                            isSelected ? 'text-white' : 'text-text'
+                          }`}
+                        >
+                          {option.label}
+                        </RNText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <RNText className="mt-2 text-sm text-textSecondary">
+                  Повторное нажатие снимает выбор.
+                </RNText>
               </View>
 
-              <RNText className="mt-2 text-sm text-textSecondary">
-                Повторное нажатие снимает выбор.
-              </RNText>
-            </View>
+              {/* Количество ХЕ */}
+              <View className="mt-5">
+                <RNText className="mb-2 font-semibold text-text">
+                  Количество ХЕ
+                </RNText>
 
-            <View className="mt-6 gap-3">
-              <Button
-                title={isSaving ? 'Сохранение...' : 'Сохранить'}
-                onPress={handleSaveEdit}
-                disabled={isSaving}
-              />
+                <TextInput
+                  className="rounded-xl border border-border px-4 py-3 text-base text-text"
+                  value={editedBreadUnits}
+                  onChangeText={setEditedBreadUnits}
+                  keyboardType="decimal-pad"
+                  placeholder="Например, 3.5"
+                  placeholderTextColor="#9CA3AF"
+                  editable={!isSaving}
+                />
 
-              <Button
-                title="Отмена"
-                variant="secondary"
-                onPress={() => setEditingMeasurement(null)}
-                disabled={isSaving}
-              />
+                <RNText className="mt-1 text-sm text-textSecondary">
+                  Оставьте пустым, если информация о питании отсутствует.
+                </RNText>
+              </View>
+
+              {/* Количество инсулина */}
+              <View className="mt-5">
+                <RNText className="mb-2 font-semibold text-text">
+                  Количество инсулина (ЕД)
+                </RNText>
+
+                <TextInput
+                  className="rounded-xl border border-border px-4 py-3 text-base text-text"
+                  value={editedInsulinUnits}
+                  onChangeText={setEditedInsulinUnits}
+                  keyboardType="decimal-pad"
+                  placeholder="Например, 4"
+                  placeholderTextColor="#9CA3AF"
+                  editable={!isSaving}
+                />
+
+                <RNText className="mt-1 text-sm text-textSecondary">
+                  Оставьте пустым, если информация об инсулине отсутствует.
+                </RNText>
+              </View>
+
+              {/* Тип инсулина */}
+              <View className="mt-5">
+                <RNText className="mb-3 font-semibold text-text">
+                  Тип инсулина
+                </RNText>
+
+                <View className="flex-row flex-wrap gap-2">
+                  {[
+                    { label: 'Короткий', value: 'short' },
+                    { label: 'Пролонгированный', value: 'prolonged' },
+                  ].map(option => {
+                    const isSelected = selectedInsulinType === option.value;
+
+                    return (
+                      <Pressable
+                        key={option.value}
+                        onPress={() =>
+                          setSelectedInsulinType(option.value as InsulinType)
+                        }
+                        disabled={isSaving}
+                        className={`rounded-xl border px-3 py-2 ${
+                          isSelected
+                            ? 'border-primary bg-primary'
+                            : 'border-border bg-surface'
+                        }`}
+                      >
+                        <RNText
+                          className={`text-sm font-semibold ${
+                            isSelected ? 'text-white' : 'text-text'
+                          }`}
+                        >
+                          {option.label}
+                        </RNText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <RNText className="mt-2 text-sm text-textSecondary">
+                  Тип необходимо выбрать, если указано количество инсулина.
+                </RNText>
+              </View>
+
+              {/* Кнопки */}
+              <View className="mt-6 gap-3">
+                <Button
+                  title={isSaving ? 'Сохранение...' : 'Сохранить'}
+                  onPress={handleSaveEdit}
+                  disabled={isSaving}
+                />
+
+                <Button
+                  title="Отмена"
+                  variant="secondary"
+                  onPress={() => setEditingMeasurement(null)}
+                  disabled={isSaving}
+                />
+              </View>
             </View>
-          </View>
+          </ScrollView>
         </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
 

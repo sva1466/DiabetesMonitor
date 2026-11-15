@@ -4,14 +4,16 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
+  Text as RNText,
 } from 'react-native';
 import { useState } from 'react';
-import { SafeAreaView } from 'react-native-safe-area-context';
+// import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/types';
 
-import { Button, Card, Input, Text } from '../components/ui';
+import { Button, Card, Input, Text, Badge } from '../components/ui';
 
 import {
   saveGlucoseMeasurement,
@@ -69,6 +71,57 @@ function parseOptionalNumber(value: string): number | null {
   }
 
   return parsed;
+}
+
+// Универсальный переключатель для вариантов выбора
+type OptionSelectorProps<T extends string> = {
+  options: { label: string; value: T }[];
+  selectedValue: T | null;
+  onSelect: (value: T) => void;
+  onDeselect?: () => void;
+};
+
+function OptionSelector<T extends string>({
+  options,
+  selectedValue,
+  onSelect,
+  onDeselect,
+}: OptionSelectorProps<T>) {
+  return (
+    <View className="flex-row flex-wrap gap-2">
+      {options.map(option => {
+        const isSelected = selectedValue === option.value;
+
+        return (
+          <Pressable
+            key={option.value}
+            onPress={() => {
+              if (isSelected && onDeselect) {
+                onDeselect();
+              } else {
+                onSelect(option.value);
+              }
+            }}
+            accessibilityRole="button"
+            accessibilityState={{ selected: isSelected }}
+            className={`rounded-lg border px-4 py-3 ${
+              isSelected
+                ? 'border-primary bg-primary'
+                : 'border-border bg-surface'
+            }`}
+          >
+            <RNText
+              className={`text-sm font-semibold ${
+                isSelected ? 'text-white' : 'text-text'
+              }`}
+            >
+              {option.label}
+            </RNText>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
 }
 
 function AddGlucoseScreen({ navigation }: Props) {
@@ -142,34 +195,44 @@ function AddGlucoseScreen({ navigation }: Props) {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-background">
+    <View className="flex-1 bg-background">
       <KeyboardAvoidingView
         className="flex-1"
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <ScrollView
           className="flex-1"
-          contentContainerClassName="p-4 pb-8"
+          contentContainerClassName="flex-grow p-6 pb-8"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <Text variant="secondary" className="mb-5">
-            Введите показание уровня глюкозы и при необходимости дополнительную
-            информацию.
-          </Text>
+          {/* Заголовок */}
+          <View className="mb-6">
+            <Text variant="heading">Новое измерение</Text>
 
-          <Card>
-            <Text variant="body" className="font-semibold">
-              Уровень глюкозы
+            <Text variant="secondary" className="mt-2">
+              Заполните основные данные и при необходимости добавьте информацию
+              о питании и инсулине.
             </Text>
+          </View>
 
-            <View className="mt-4 flex-row items-center border-b border-border">
+          {/* Уровень глюкозы */}
+          <Card className="mb-4">
+            <View className="flex-row items-center justify-between">
+              <Text variant="body" className="font-semibold">
+                Уровень глюкозы
+              </Text>
+
+              <Badge variant="outline">Обязательно</Badge>
+            </View>
+
+            <View className="mt-5 flex-row items-center">
               <Input
-                className="flex-1 py-3 text-[32px] font-semibold"
+                className="flex-1 border-0 bg-transparent px-0 py-2 text-4xl font-bold"
                 value={glucoseValue}
                 onChangeText={handleGlucoseChange}
-                placeholder="Например, 6,4"
-                placeholderTextColor="#94A3B8"
+                placeholder="6,4"
+                placeholderTextColor="#A3A3A3"
                 keyboardType="decimal-pad"
                 maxLength={5}
               />
@@ -179,121 +242,112 @@ function AddGlucoseScreen({ navigation }: Props) {
               </Text>
             </View>
 
-            <Text variant="caption" className="mt-3">
-              Допустимый диапазон: от {MIN_GLUCOSE.toLocaleString('ru-RU')} до{' '}
-              {MAX_GLUCOSE.toLocaleString('ru-RU')} ммоль/л.
-            </Text>
+            <View className="mt-2 border-t border-border pt-3">
+              <Text variant="caption">
+                Допустимый диапазон: от {MIN_GLUCOSE.toLocaleString('ru-RU')} до{' '}
+                {MAX_GLUCOSE.toLocaleString('ru-RU')} ммоль/л.
+              </Text>
+            </View>
+          </Card>
 
-            <View className="mt-6">
+          {/* Контекст измерения */}
+          <Card className="mb-4">
+            <View className="flex-row items-center justify-between">
               <Text variant="body" className="font-semibold">
                 Контекст измерения
               </Text>
 
-              <Text variant="secondary" className="mt-1 mb-3">
-                Выберите подходящий вариант (необязательно).
-              </Text>
-
-              <View className="flex-row flex-wrap gap-2">
-                {TAG_OPTIONS.map(option => {
-                  const isSelected = selectedTag === option.value;
-
-                  return (
-                    <Button
-                      key={option.value}
-                      title={option.label}
-                      className="px-3"
-                      variant={isSelected ? 'primary' : 'secondary'}
-                      onPress={() =>
-                        setSelectedTag(isSelected ? null : option.value)
-                      }
-                    />
-                  );
-                })}
-              </View>
+              <Badge variant="secondary">Необязательно</Badge>
             </View>
 
-            <View className="mt-6">
+            <Text variant="secondary" className="mt-2 mb-4">
+              Когда было выполнено измерение?
+            </Text>
+
+            <OptionSelector
+              options={TAG_OPTIONS}
+              selectedValue={selectedTag}
+              onSelect={setSelectedTag}
+              onDeselect={() => setSelectedTag(null)}
+            />
+          </Card>
+
+          {/* Питание */}
+          <Card className="mb-4">
+            <View className="flex-row items-center justify-between">
               <Text variant="body" className="font-semibold">
                 Питание
               </Text>
 
-              <Text variant="secondary" className="mt-1 mb-3">
-                Укажите количество съеденных хлебных единиц (необязательно).
-              </Text>
-
-              <View className="flex-row items-center border-b border-border">
-                <Input
-                  className="flex-1 py-3"
-                  value={breadUnits}
-                  onChangeText={text =>
-                    setBreadUnits(sanitizeNumericInput(text))
-                  }
-                  placeholder="Например, 3,5"
-                  placeholderTextColor="#94A3B8"
-                  keyboardType="decimal-pad"
-                />
-
-                <Text variant="secondary" className="ml-3">
-                  ХЕ
-                </Text>
-              </View>
+              <Badge variant="secondary">Необязательно</Badge>
             </View>
 
-            <View className="mt-6">
+            <Text variant="secondary" className="mt-2 mb-4">
+              Укажите количество съеденных хлебных единиц.
+            </Text>
+
+            <View className="flex-row items-center border-b border-border">
+              <Input
+                className="flex-1 border-0 bg-transparent px-0 py-3"
+                value={breadUnits}
+                onChangeText={text => setBreadUnits(sanitizeNumericInput(text))}
+                placeholder="Например, 3,5"
+                placeholderTextColor="#A3A3A3"
+                keyboardType="decimal-pad"
+              />
+
+              <Text variant="secondary" className="ml-3">
+                ХЕ
+              </Text>
+            </View>
+          </Card>
+
+          {/* Инсулин */}
+          <Card className="mb-5">
+            <View className="flex-row items-center justify-between">
               <Text variant="body" className="font-semibold">
                 Инсулин
               </Text>
 
-              <Text variant="secondary" className="mt-1 mb-3">
-                Укажите введённую дозу (необязательно).
-              </Text>
-
-              <View className="flex-row items-center border-b border-border">
-                <Input
-                  className="flex-1 py-3"
-                  value={insulinUnits}
-                  onChangeText={handleInsulinUnitsChange}
-                  placeholder="Например, 4"
-                  placeholderTextColor="#94A3B8"
-                  keyboardType="decimal-pad"
-                />
-
-                <Text variant="secondary" className="ml-3">
-                  ЕД
-                </Text>
-              </View>
-
-              {insulinUnits.trim().length > 0 && (
-                <View className="mt-4">
-                  <Text variant="secondary" className="mb-3">
-                    Тип инсулина
-                  </Text>
-
-                  <View className="flex-row flex-wrap gap-2">
-                    {INSULIN_OPTIONS.map(option => {
-                      const isSelected = insulinType === option.value;
-
-                      return (
-                        <Button
-                          key={option.value}
-                          title={option.label}
-                          className="px-3"
-                          variant={isSelected ? 'primary' : 'secondary'}
-                          onPress={() => setInsulinType(option.value)}
-                        />
-                      );
-                    })}
-                  </View>
-                </View>
-              )}
+              <Badge variant="secondary">Необязательно</Badge>
             </View>
+
+            <Text variant="secondary" className="mt-2 mb-4">
+              Укажите введённую дозу инсулина.
+            </Text>
+
+            <View className="flex-row items-center border-b border-border">
+              <Input
+                className="flex-1 border-0 bg-transparent px-0 py-3"
+                value={insulinUnits}
+                onChangeText={handleInsulinUnitsChange}
+                placeholder="Например, 4"
+                placeholderTextColor="#A3A3A3"
+                keyboardType="decimal-pad"
+              />
+
+              <Text variant="secondary" className="ml-3">
+                ЕД
+              </Text>
+            </View>
+
+            {insulinUnits.trim().length > 0 && (
+              <View className="mt-5">
+                <Text variant="secondary" className="mb-3">
+                  Тип инсулина
+                </Text>
+
+                <OptionSelector
+                  options={INSULIN_OPTIONS}
+                  selectedValue={insulinType}
+                  onSelect={setInsulinType}
+                />
+              </View>
+            )}
           </Card>
 
-          <Button
-            className="mt-5"
-            title="Сохранить измерение"
-            onPress={handleSave}
-          />
+          {/* Кнопки действий */}
+          <Button title="Сохранить измерение" onPress={handleSave} />
 
           <Button
             className="mt-2"
@@ -303,7 +357,7 @@ function AddGlucoseScreen({ navigation }: Props) {
           />
         </ScrollView>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </View>
   );
 }
 

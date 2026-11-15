@@ -3,8 +3,9 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import DashboardScreen from '../screens/DashboardScreen';
 import AddGlucoseScreen from '../screens/AddGlucoseScreen';
 import HistoryScreen from '../screens/HistoryScreen';
-import { RootStackParamList } from './types';
+import ProfileScreen from '../screens/ProfileScreen';
 
+import { RootStackParamList } from './types';
 import colors from '../theme/colors';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -43,11 +44,21 @@ function AppNavigator() {
           headerBackTitle: 'Назад',
         }}
       />
+
       <Stack.Screen
         name="History"
         component={HistoryScreen}
         options={{
           title: 'История измерений',
+          headerBackTitle: 'Назад',
+        }}
+      />
+
+      <Stack.Screen
+        name="Profile"
+        component={ProfileScreen}
+        options={{
+          title: 'Профиль',
           headerBackTitle: 'Назад',
         }}
       />

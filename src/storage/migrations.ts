@@ -79,5 +79,71 @@ export const migrations = schemaMigrations({
         }),
       ],
     },
+
+    {
+      toVersion: 3,
+      steps: [
+        // Создаём профиль единственного пациента.
+        createTable({
+          name: 'patients',
+          columns: [
+            {
+              name: 'target_min',
+              type: 'number',
+              isOptional: true,
+            },
+            {
+              name: 'target_max',
+              type: 'number',
+              isOptional: true,
+            },
+            {
+              name: 'alarm_threshold',
+              type: 'number',
+              isOptional: true,
+            },
+          ],
+        }),
+
+        // Добавляем связь с пациентом к существующим измерениям.
+        addColumns({
+          table: 'glucose_measurements',
+          columns: [
+            {
+              name: 'patient_id',
+              type: 'string',
+              isOptional: true,
+              isIndexed: true,
+            },
+          ],
+        }),
+
+        // Добавляем связь с пациентом к приёмам пищи.
+        addColumns({
+          table: 'meals',
+          columns: [
+            {
+              name: 'patient_id',
+              type: 'string',
+              isOptional: true,
+              isIndexed: true,
+            },
+          ],
+        }),
+
+        // Добавляем связь с пациентом к дозам инсулина.
+        addColumns({
+          table: 'insulin_doses',
+          columns: [
+            {
+              name: 'patient_id',
+              type: 'string',
+              isOptional: true,
+              isIndexed: true,
+            },
+          ],
+        }),
+      ],
+    },
   ],
 });

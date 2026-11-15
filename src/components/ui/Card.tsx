@@ -8,7 +8,9 @@ type CardProps = {
 
 function Card({ children, className = '' }: CardProps) {
   return (
-    <View className={`rounded-2xl bg-surface p-5 shadow-sm ${className}`}>
+    <View
+      className={`rounded-xl border border-border bg-surface p-5 ${className}`}
+    >
       {children}
     </View>
   );
