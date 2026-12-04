@@ -15,4 +15,6 @@ export default class GlucoseMeasurement extends Model {
 
   // Источник получения показания
   @field('source') source!: string | null;
+
+  @field('patient_id') patientId!: string | null;
 }

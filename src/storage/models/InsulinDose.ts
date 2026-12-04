@@ -11,4 +11,6 @@ export default class InsulinDose extends Model {
   @date('injected_at') injectedAt!: Date;
 
   @field('measurement_id') measurementId!: string | null;
+
+  @field('patient_id') patientId!: string | null;
 }

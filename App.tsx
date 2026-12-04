@@ -1,50 +1,55 @@
 import './global.css';
 
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Text, View } from 'react-native';
+
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { NavigationContainer } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import AppNavigator from './src/navigation/AppNavigator';
-
-import { useEffect } from 'react';
-import { database } from './src/storage/database';
+import { initializePatient } from './src/services/patientService';
 
 function App() {
-  console.log('APP COMPONENT STARTED');
+  const [isInitialized, setIsInitialized] = useState(false);
+  const [initializationError, setInitializationError] = useState(false);
 
   useEffect(() => {
-    const checkDatabase = async () => {
-      try {
-        const measurements = await database
-          .get('glucose_measurements')
-          .query()
-          .fetch();
-
-        const meals = await database.get('meals').query().fetch();
-
-        const insulinDoses = await database
-          .get('insulin_doses')
-          .query()
-          .fetch();
-
-        console.log('===== DATABASE DIAGNOSTICS =====');
-        console.log('Измерения:', measurements.length);
-        console.log('Приёмы пищи:', meals.length);
-        console.log('Записи инсулина:', insulinDoses.length);
-        console.log('================================');
-      } catch (error) {
-        console.error('Ошибка проверки БД:', error);
-      }
-    };
-
-    checkDatabase();
+    initializePatient()
+      .then(() => {
+        setIsInitialized(true);
+        console.log('Профиль пациента инициализирован');
+      })
+      .catch(error => {
+        console.error('Ошибка инициализации профиля:', error);
+        setInitializationError(true);
+      });
   }, []);
 
   return (
-    <SafeAreaProvider>
-      <NavigationContainer>
-        <AppNavigator />
-      </NavigationContainer>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        {initializationError ? (
+          <View className="flex-1 items-center justify-center bg-background p-6">
+            <Text className="text-center text-text">
+              Не удалось инициализировать профиль пациента. Перезапустите
+              приложение.
+            </Text>
+          </View>
+        ) : !isInitialized ? (
+          <View className="flex-1 items-center justify-center bg-background">
+            <ActivityIndicator size="large" />
+            <Text className="mt-4 text-textSecondary">
+              Подготовка приложения...
+            </Text>
+          </View>
+        ) : (
+          <NavigationContainer>
+            <AppNavigator />
+          </NavigationContainer>
+        )}
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
 

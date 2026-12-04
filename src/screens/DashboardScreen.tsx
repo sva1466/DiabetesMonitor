@@ -1,10 +1,15 @@
-import { Alert, StatusBar, Text as RNText, View } from 'react-native';
+import {
+  Alert,
+  StatusBar,
+  Text as RNText,
+  View,
+  ScrollView,
+} from 'react-native';
 import { useCallback, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import type { RootStackParamList } from '../navigation/types';
+import type { DashboardScreenProps } from '../navigation/types';
 
 import {
   getLatestGlucoseMeasurement,
@@ -13,33 +18,41 @@ import {
 
 import { getGlucoseTagLabel } from '../utils/glucoseLabels';
 
-import { Button, Card, Text } from '../components/ui';
+import { Badge, Button, Card, Text } from '../components/ui';
 
-type Props = NativeStackScreenProps<RootStackParamList, 'Dashboard'>;
-
-function DashboardScreen({ navigation }: Props) {
+function DashboardScreen({ navigation }: DashboardScreenProps) {
   const [measurement, setMeasurement] = useState<GlucoseMeasurementData | null>(
     null,
   );
+
+  const [isLoading, setIsLoading] = useState(true);
 
   // Загружаем последнее измерение при каждом открытии экрана
   useFocusEffect(
     useCallback(() => {
       let isActive = true;
 
-      getLatestGlucoseMeasurement()
-        .then(latestMeasurement => {
+      const loadLatestMeasurement = async () => {
+        try {
+          const latestMeasurement = await getLatestGlucoseMeasurement();
+
           if (isActive) {
             setMeasurement(latestMeasurement);
           }
-        })
-        .catch(error => {
-          console.error('Ошибка загрузки измерения:', error);
+        } catch (error) {
+          console.error('Ошибка загрузки последнего измерения:', error);
 
           if (isActive) {
-            Alert.alert('Ошибка', 'Не удалось загрузить данные измерений.');
+            Alert.alert('Ошибка', 'Не удалось загрузить последнее измерение.');
           }
-        });
+        } finally {
+          if (isActive) {
+            setIsLoading(false);
+          }
+        }
+      };
+
+      loadLatestMeasurement();
 
       return () => {
         isActive = false;
@@ -48,10 +61,15 @@ function DashboardScreen({ navigation }: Props) {
   );
 
   const formattedDate = measurement
-    ? measurement.measuredAt.toLocaleString('ru-RU', {
+    ? measurement.measuredAt.toLocaleDateString('ru-RU', {
         day: '2-digit',
-        month: '2-digit',
+        month: 'long',
         year: 'numeric',
+      })
+    : null;
+
+  const formattedTime = measurement
+    ? measurement.measuredAt.toLocaleTimeString('ru-RU', {
         hour: '2-digit',
         minute: '2-digit',
       })
@@ -66,97 +84,116 @@ function DashboardScreen({ navigation }: Props) {
   return (
     <SafeAreaView className="screen">
       <StatusBar barStyle="dark-content" />
-      <View className="flex-1 p-6">
-        <RNText className="text-[26px] font-bold text-primary">
-          DiabetesMonitor
-        </RNText>
 
-        <Text variant="secondary" className="mt-2 mb-8 text-base">
-          Контроль уровня глюкозы
-        </Text>
+      <ScrollView
+        className="flex-1"
+        contentContainerStyle={{
+          flexGrow: 1,
+          justifyContent: 'center',
+          padding: 24,
+          paddingBottom: 32,
+        }}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Заголовок */}
+        <View className="mb-8 mt-2">
+          <RNText className="text-3xl font-bold text-primary">
+            DiabetesMonitor
+          </RNText>
 
-        <Card>
-          <Text variant="body" className="font-semibold">
-            Последнее измерение
+          <Text variant="secondary" className="mt-2">
+            Контроль уровня глюкозы
           </Text>
+        </View>
 
-          {measurement ? (
+        {/* Последнее измерение */}
+        <Card className="mb-6">
+          <View className="flex-row items-center justify-between">
+            <Text variant="body" className="font-semibold">
+              Последнее измерение
+            </Text>
+
+            {measurement && <Badge variant="outline">Сохранено</Badge>}
+          </View>
+
+          {isLoading ? (
+            <View className="items-center py-10">
+              <Text variant="secondary">Загрузка измерения...</Text>
+            </View>
+          ) : measurement ? (
             <>
-              <RNText className="mt-5 text-4xl font-bold text-text">
-                {formattedValue}
-                <RNText className="text-base font-normal text-textSecondary">
-                  {' '}
-                  ммоль/л
+              <View className="mt-6">
+                <RNText className="text-5xl font-bold text-text">
+                  {formattedValue}
                 </RNText>
-              </RNText>
 
-              <Text variant="secondary" className="mt-2">
-                Контекст: {getGlucoseTagLabel(measurement.tag)}
-              </Text>
+                <Text variant="secondary" className="mt-1">
+                  ммоль/л
+                </Text>
+              </View>
 
-              {/* Дополнительная информация */}
+              <View className="mt-5">
+                <Text variant="secondary">
+                  {formattedDate} · {formattedTime}
+                </Text>
+              </View>
+
+              <View className="mt-4 flex-row flex-wrap gap-2">
+                <Badge variant="outline">
+                  {getGlucoseTagLabel(measurement.tag)}
+                </Badge>
+              </View>
+
               {(measurement.breadUnits !== null ||
                 measurement.insulinUnits !== null) && (
-                <View className="mt-4 gap-2 rounded-xl bg-surface p-3">
+                <View className="mt-5 gap-3 border-t border-border pt-4">
                   {measurement.breadUnits !== null && (
                     <View className="flex-row items-center justify-between">
-                      <RNText className="text-sm text-textSecondary">
-                        Питание
-                      </RNText>
+                      <Text variant="secondary">Питание</Text>
 
-                      <RNText className="font-semibold text-text">
+                      <Badge variant="secondary">
                         {measurement.breadUnits.toLocaleString('ru-RU')} ХЕ
-                      </RNText>
+                      </Badge>
                     </View>
                   )}
 
                   {measurement.insulinUnits !== null && (
                     <View className="flex-row items-center justify-between">
-                      <RNText className="text-sm text-textSecondary">
-                        Инсулин
-                      </RNText>
+                      <Text variant="secondary">Инсулин</Text>
 
-                      <RNText className="font-semibold text-text">
+                      <Badge variant="secondary">
                         {measurement.insulinUnits.toLocaleString('ru-RU')} ЕД
                         {' · '}
                         {measurement.insulinType === 'short'
                           ? 'Короткий'
                           : 'Пролонгированный'}
-                      </RNText>
+                      </Badge>
                     </View>
                   )}
                 </View>
               )}
-
-              <Text variant="secondary" className="mt-2">
-                {formattedDate}
-              </Text>
             </>
           ) : (
-            <>
-              <RNText className="mt-5 text-4xl font-bold text-textMuted">
-                — —
-              </RNText>
+            <View className="items-center py-10">
+              <RNText className="text-5xl font-bold text-textMuted">— —</RNText>
 
-              <Text variant="secondary" className="mt-2">
+              <Text variant="secondary" className="mt-3 text-center">
                 Пока нет сохранённых измерений
               </Text>
-            </>
+
+              <Text variant="caption" className="mt-1 text-center">
+                Добавьте первое измерение, чтобы начать вести историю.
+              </Text>
+            </View>
           )}
         </Card>
 
+        {/* Основное действие */}
         <Button
-          className="mt-6"
           title="Добавить измерение"
           onPress={() => navigation.navigate('AddGlucose')}
         />
-        <Button
-          className="mt-3"
-          title="История измерений"
-          variant="secondary"
-          onPress={() => navigation.navigate('History')}
-        />
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }

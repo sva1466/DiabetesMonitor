@@ -1,6 +1,7 @@
 declare const colors: {
   primary: string;
   primaryDark: string;
+  secondary: string;
 
   background: string;
   contentBackground: string;
@@ -11,6 +12,10 @@ declare const colors: {
   textMuted: string;
 
   border: string;
+
+  destructive: string;
+  success: string;
+  warning: string;
 };
 
 export = colors;
