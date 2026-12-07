@@ -11,13 +11,14 @@ class MainApplication : Application(), ReactApplication {
 
   override val reactHost: ReactHost by lazy {
     getDefaultReactHost(
-      context = applicationContext,
-      packageList =
-        PackageList(this).packages.apply {
-          add(TesseractOcrPackage())
-        },
+        context = applicationContext,
+        packageList =
+            PackageList(this).packages.apply {
+                add(TesseractOcrPackage())
+                add(FileSaverPackage())
+            },
     )
-  }
+}
 
   override fun onCreate() {
     super.onCreate()

@@ -1,4 +1,6 @@
 import { useCallback, useState } from 'react';
+import RNFS from 'react-native-fs';
+import { generatePDF } from 'react-native-html-to-pdf';
 import {
   Alert,
   FlatList,
@@ -9,6 +11,7 @@ import {
   Text as RNText,
   TextInput,
   View,
+  NativeModules,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -40,6 +43,16 @@ import { Button, Badge, Card, Text } from '../components/ui';
 
 import GlucoseChart from '../components/GlucoseChart';
 import GlucosePredictionCard from '../components/GlucosePredictionCard';
+
+interface FileSaverNativeModule {
+  saveFile(
+    sourcePath: string,
+    fileName: string,
+    mimeType: string,
+  ): Promise<boolean>;
+}
+
+const FileSaver = NativeModules.FileSaver as FileSaverNativeModule;
 
 // Доступные периоды фильтрации
 type HistoryFilter = 'all' | 'today' | '7days' | '30days';
@@ -89,6 +102,8 @@ function HistoryScreen() {
   const [isAdditionalInfoVisible, setIsAdditionalInfoVisible] = useState(false);
 
   const [isSaving, setIsSaving] = useState(false);
+
+  const [isExporting, setIsExporting] = useState(false);
 
   const [selectedFilter, setSelectedFilter] = useState<HistoryFilter>('all');
 
@@ -187,6 +202,529 @@ function HistoryScreen() {
     return value.toLocaleString('ru-RU', {
       maximumFractionDigits: 1,
     });
+  };
+
+  // Форматируем дату и время для отчёта
+  const formatMeasurementDate = (date: Date) =>
+    date.toLocaleDateString('ru-RU');
+
+  const formatMeasurementTime = (date: Date) =>
+    date.toLocaleTimeString('ru-RU', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+  // Экранируем специальные символы для HTML
+  const escapeHtml = (value: string) =>
+    value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+
+  // Формируем SVG-график динамики глюкозы для PDF
+  const generateGlucoseChartSvg = (
+    data: GlucoseChartPoint[],
+    targetMin: number | null,
+    targetMax: number | null,
+    isToday: boolean,
+  ): string => {
+    if (data.length < 2) {
+      return `
+        <p class="chart-empty">
+          Недостаточно измерений для построения графика.
+        </p>
+      `;
+    }
+
+    const width = 720;
+    const height = 300;
+    const left = 65;
+    const right = 20;
+    const top = 25;
+    const bottom = 55;
+    const plotWidth = width - left - right;
+    const plotHeight = height - top - bottom;
+
+    const sortedData = [...data].sort(
+      (a, b) => a.measuredAt.getTime() - b.measuredAt.getTime(),
+    );
+
+    const hasTargetRange =
+      targetMin !== null && targetMax !== null && targetMin < targetMax;
+
+    const values = sortedData.map(point => point.value);
+    const dataMin = Math.min(...values);
+    const dataMax = Math.max(...values);
+
+    const referenceMin = hasTargetRange
+      ? Math.min(dataMin, targetMin!)
+      : dataMin;
+    const referenceMax = hasTargetRange
+      ? Math.max(dataMax, targetMax!)
+      : dataMax;
+
+    const padding = Math.max((referenceMax - referenceMin) * 0.12, 0.5);
+    const domainMin = Math.max(0, Math.floor(referenceMin - padding));
+    const domainMax = Math.ceil(referenceMax + padding);
+    const valueRange = Math.max(domainMax - domainMin, 1);
+
+    const xMin = sortedData[0].measuredAt.getTime();
+    const xMax = sortedData[sortedData.length - 1].measuredAt.getTime();
+    const timeRange = Math.max(xMax - xMin, 1);
+
+    const getX = (date: Date) =>
+      left + ((date.getTime() - xMin) / timeRange) * plotWidth;
+    const getY = (value: number) =>
+      top + ((domainMax - value) / valueRange) * plotHeight;
+
+    const formatValue = (value: number) =>
+      value.toLocaleString('ru-RU', { maximumFractionDigits: 1 });
+
+    const formatDate = (date: Date) =>
+      isToday
+        ? date.toLocaleTimeString('ru-RU', {
+            hour: '2-digit',
+            minute: '2-digit',
+          })
+        : date.toLocaleDateString('ru-RU', {
+            day: '2-digit',
+            month: '2-digit',
+          });
+
+    const gridLines = Array.from({ length: 5 }, (_, index) => {
+      const value = domainMin + (valueRange * index) / 4;
+      const position = getY(value);
+      return `
+        <line x1="${left}" y1="${position}" x2="${
+        width - right
+      }" y2="${position}"
+          stroke="#D5D9DC" stroke-width="1" />
+        <text x="${left - 10}" y="${position + 4}" text-anchor="end"
+          font-size="12" fill="#59636B">${formatValue(value)}</text>
+      `;
+    }).join('');
+
+    const targetZones = hasTargetRange
+      ? `
+        <rect x="${left}" y="${top}" width="${plotWidth}"
+          height="${Math.max(0, getY(targetMax!) - top)}" fill="#F8E8E4" />
+        <rect x="${left}" y="${getY(targetMax!)}" width="${plotWidth}"
+          height="${Math.max(
+            0,
+            getY(targetMin!) - getY(targetMax!),
+          )}" fill="#E8F0E8" />
+        <rect x="${left}" y="${getY(targetMin!)}" width="${plotWidth}"
+          height="${Math.max(
+            0,
+            top + plotHeight - getY(targetMin!),
+          )}" fill="#F8E8E4" />
+      `
+      : '';
+
+    const linePoints = sortedData
+      .map(point => `${getX(point.measuredAt)},${getY(point.value)}`)
+      .join(' ');
+
+    const circles = sortedData
+      .map(
+        point => `
+          <circle cx="${getX(point.measuredAt)}" cy="${getY(point.value)}"
+            r="5" fill="#263238" stroke="#FFFFFF" stroke-width="1.5" />
+        `,
+      )
+      .join('');
+
+    const xLabels = Array.from({ length: 5 }, (_, index) => {
+      const date = new Date(xMin + (timeRange * index) / 4);
+      const position = left + (plotWidth * index) / 4;
+      return `
+        <text x="${position}" y="${height - 20}" text-anchor="middle"
+          font-size="11" fill="#59636B">${formatDate(date)}</text>
+      `;
+    }).join('');
+
+    return `
+      <div class="chart-container">
+        <svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 ${width} ${height}">
+          ${targetZones}
+          ${gridLines}
+          <polyline points="${linePoints}" fill="none" stroke="#263238"
+            stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+          ${circles}
+          ${xLabels}
+          <text x="${left}" y="14" font-size="12" fill="#59636B">Глюкоза, ммоль/л</text>
+        </svg>
+      </div>
+    `;
+  };
+
+  // Подготавливаем дополнительную информацию измерения
+  const getMeasurementContext = (measurement: GlucoseMeasurementData) => {
+    const parts: string[] = [];
+
+    if (measurement.tag) {
+      parts.push(getGlucoseTagLabel(measurement.tag));
+    }
+
+    if (measurement.breadUnits !== null) {
+      parts.push(`${measurement.breadUnits} ХЕ`);
+    }
+
+    if (measurement.insulinUnits !== null) {
+      const insulinType =
+        measurement.insulinType === 'short' ? 'короткий' : 'пролонгированный';
+
+      parts.push(`${measurement.insulinUnits} ЕД (${insulinType})`);
+    }
+
+    return parts.length > 0 ? parts.join(', ') : '—';
+  };
+
+  // Экспортируем историю в CSV
+  const handleExportCSV = async () => {
+    if (filteredMeasurements.length === 0) {
+      Alert.alert('Нет данных', 'Нет измерений для экспорта.');
+      return;
+    }
+
+    try {
+      setIsExporting(true);
+
+      const headers = [
+        'Дата',
+        'Время',
+        'Глюкоза (ммоль/л)',
+        'Контекст',
+        'ХЕ',
+        'Инсулин (ЕД)',
+        'Тип инсулина',
+      ];
+
+      const rows = [...filteredMeasurements]
+        .sort((a, b) => a.measuredAt.getTime() - b.measuredAt.getTime())
+        .map(measurement => [
+          formatMeasurementDate(measurement.measuredAt),
+          formatMeasurementTime(measurement.measuredAt),
+          measurement.value.toString().replace('.', ','),
+          getGlucoseTagLabel(measurement.tag),
+          measurement.breadUnits?.toString().replace('.', ',') ?? '',
+          measurement.insulinUnits?.toString().replace('.', ',') ?? '',
+          measurement.insulinType === 'short'
+            ? 'Короткий'
+            : measurement.insulinType === 'prolonged'
+            ? 'Пролонгированный'
+            : '',
+        ]);
+
+      const csvEscape = (value: string) => `"${value.replace(/"/g, '""')}"`;
+
+      const csvContent = [headers, ...rows]
+        .map(row => row.map(csvEscape).join(';'))
+        .join('\r\n');
+
+      const fileName = `glucose_history_${Date.now()}.csv`;
+      const filePath = `${RNFS.CachesDirectoryPath}/${fileName}`;
+
+      // BOM помогает Excel корректно распознавать UTF-8
+      await RNFS.writeFile(filePath, `\uFEFF${csvContent}`, 'utf8');
+
+      const saved = await FileSaver.saveFile(filePath, fileName, 'text/csv');
+
+      if (saved) {
+        Alert.alert(
+          'Экспорт завершён',
+          `Файл ${fileName} сохранён на устройстве.`,
+        );
+      }
+    } catch (error) {
+      console.error('Ошибка экспорта CSV:', error);
+      Alert.alert('Ошибка', 'Не удалось экспортировать историю в CSV.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  // Экспортируем историю в PDF
+  const handleExportPDF = async () => {
+    if (filteredMeasurements.length === 0) {
+      Alert.alert('Нет данных', 'Нет измерений для экспорта.');
+      return;
+    }
+
+    try {
+      setIsExporting(true);
+
+      const sortedMeasurements = [...filteredMeasurements].sort(
+        (a, b) => a.measuredAt.getTime() - b.measuredAt.getTime(),
+      );
+
+      const periodLabel =
+        filterOptions.find(option => option.value === selectedFilter)?.label ??
+        'Все измерения';
+
+      const tableRows = sortedMeasurements
+        .map(
+          measurement => `
+            <tr>
+              <td>${escapeHtml(
+                formatMeasurementDate(measurement.measuredAt),
+              )}</td>
+              <td>${escapeHtml(
+                formatMeasurementTime(measurement.measuredAt),
+              )}</td>
+              <td>${escapeHtml(measurement.value.toLocaleString('ru-RU'))}</td>
+              <td>${escapeHtml(getMeasurementContext(measurement))}</td>
+            </tr>
+          `,
+        )
+        .join('');
+
+      const chartSvg = generateGlucoseChartSvg(
+        chartData,
+        targetRange.targetMin,
+        targetRange.targetMax,
+        selectedFilter === 'today',
+      );
+
+      const hasTargetRange =
+        targetRange.targetMin !== null &&
+        targetRange.targetMax !== null &&
+        targetRange.targetMin < targetRange.targetMax;
+
+      const targetDescription = hasTargetRange
+        ? `
+            <div class="legend">
+              <span class="legend-item">
+                <span class="legend-color below"></span>
+                Вне целевого диапазона
+              </span>
+              <span class="legend-item">
+                <span class="legend-color target"></span>
+                Целевой диапазон
+              </span>
+            </div>
+            <p class="info">
+              Целевой диапазон: ${formatStatValue(targetRange.targetMin)} –
+              ${formatStatValue(targetRange.targetMax)} ммоль/л
+            </p>
+          `
+        : `
+            <p class="info">Целевой диапазон не настроен в профиле.</p>
+          `;
+
+      const html = `
+        <!DOCTYPE html>
+        <html lang="ru">
+          <head>
+            <meta charset="UTF-8" />
+            <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+            <style>
+              body {
+                font-family: Arial, sans-serif;
+                padding: 24px;
+                color: #263238;
+                background: #FFFFFF;
+              }
+
+              h1 {
+                color: #263238;
+                font-size: 22px;
+                font-weight: 600;
+                margin-bottom: 20px;
+              }
+
+              h2 {
+                margin-top: 28px;
+                margin-bottom: 12px;
+                font-size: 16px;
+                font-weight: 600;
+                color: #263238;
+              }
+
+              .info {
+                margin-bottom: 8px;
+                color: #59636B;
+                font-size: 12px;
+              }
+
+              .stats {
+                margin: 20px 0;
+                padding: 14px;
+                background: #F1F3F4;
+                border-radius: 6px;
+              }
+
+              .stats-title {
+                font-size: 14px;
+                font-weight: 600;
+                margin-bottom: 10px;
+              }
+
+              .stats p {
+                margin: 6px 0;
+                font-size: 12px;
+              }
+
+              .chart-container {
+                width: 100%;
+                margin-top: 12px;
+                margin-bottom: 12px;
+              }
+
+              .chart-container svg {
+                display: block;
+                width: 100%;
+                height: auto;
+              }
+
+              .chart-empty {
+                color: #59636B;
+                font-size: 12px;
+                padding: 20px 0;
+              }
+
+              .legend {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 16px;
+                margin-top: 8px;
+                font-size: 11px;
+                color: #59636B;
+              }
+
+              .legend-item {
+                display: inline-flex;
+                align-items: center;
+                gap: 5px;
+              }
+
+              .legend-color {
+                display: inline-block;
+                width: 10px;
+                height: 10px;
+                border-radius: 2px;
+              }
+
+              .legend-color.below {
+                background: #F8E8E4;
+              }
+
+              .legend-color.target {
+                background: #E8F0E8;
+              }
+
+              table {
+                width: 100%;
+                border-collapse: collapse;
+                margin-top: 14px;
+                font-size: 11px;
+              }
+
+              th, td {
+                border: 1px solid #D5D9DC;
+                padding: 8px;
+                text-align: left;
+              }
+
+              th {
+                background: #F1F3F4;
+                color: #263238;
+                font-weight: 600;
+              }
+
+              td {
+                color: #37474F;
+              }
+
+              tr {
+                page-break-inside: avoid;
+              }
+
+              .footer {
+                margin-top: 24px;
+                padding-top: 10px;
+                border-top: 1px solid #D5D9DC;
+                font-size: 10px;
+                color: #7A858C;
+              }
+            </style>
+          </head>
+          <body>
+            <h1>История измерений глюкозы</h1>
+
+            <p class="info">Период: ${escapeHtml(periodLabel)}</p>
+            <p class="info">Дата формирования: ${new Date().toLocaleDateString(
+              'ru-RU',
+            )}</p>
+            <p class="info">Количество измерений: ${
+              filteredMeasurements.length
+            }</p>
+
+            <div class="stats">
+              <div class="stats-title">Статистика за период</div>
+              <p>Среднее значение: <strong>${formatStatValue(
+                averageGlucose,
+              )}</strong> ммоль/л</p>
+              <p>Минимальное значение: <strong>${formatStatValue(
+                minGlucose,
+              )}</strong> ммоль/л</p>
+              <p>Максимальное значение: <strong>${formatStatValue(
+                maxGlucose,
+              )}</strong> ммоль/л</p>
+            </div>
+
+            <h2>Динамика глюкозы</h2>
+            ${chartSvg}
+            ${targetDescription}
+
+            <h2>Список измерений</h2>
+            <table>
+              <thead>
+                <tr>
+                  <th>Дата</th>
+                  <th>Время</th>
+                  <th>Глюкоза (ммоль/л)</th>
+                  <th>Дополнительная информация</th>
+                </tr>
+              </thead>
+              <tbody>${tableRows}</tbody>
+            </table>
+
+            <div class="footer">
+              Отчёт сформирован приложением DiabetesMonitor.
+            </div>
+          </body>
+        </html>
+      `;
+
+      const fileName = `glucose_history_${Date.now()}`;
+      const pdf = await generatePDF({ html, fileName });
+
+      if (!pdf.filePath) {
+        throw new Error('PDF-файл не был создан.');
+      }
+
+      const savedFileName = `${fileName}.pdf`;
+      const saved = await FileSaver.saveFile(
+        pdf.filePath,
+        savedFileName,
+        'application/pdf',
+      );
+
+      if (saved) {
+        Alert.alert(
+          'Экспорт завершён',
+          `PDF-файл ${savedFileName} сохранён на устройстве.`,
+        );
+      }
+    } catch (error) {
+      console.error('Ошибка экспорта PDF:', error);
+      Alert.alert('Ошибка', 'Не удалось сформировать PDF-отчёт.');
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   // Открываем окно редактирования
@@ -546,6 +1084,35 @@ function HistoryScreen() {
                   isToday={selectedFilter === 'today'}
                 />
               </Card>
+
+              {/* Экспорт истории */}
+              <View className="mb-6">
+                <Text variant="body" className="mb-3 font-semibold">
+                  Экспорт истории
+                </Text>
+
+                <View className="flex-row gap-3">
+                  <View className="flex-1">
+                    <Button
+                      title={isExporting ? 'Подготовка...' : 'Экспорт PDF'}
+                      onPress={handleExportPDF}
+                      disabled={
+                        isExporting || filteredMeasurements.length === 0
+                      }
+                    />
+                  </View>
+
+                  <View className="flex-1">
+                    <Button
+                      title={isExporting ? 'Подготовка...' : 'Экспорт CSV'}
+                      onPress={handleExportCSV}
+                      disabled={
+                        isExporting || filteredMeasurements.length === 0
+                      }
+                    />
+                  </View>
+                </View>
+              </View>
 
               {/* Оценка риска гипогликемии */}
               <GlucosePredictionCard />
