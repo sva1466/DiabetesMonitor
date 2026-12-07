@@ -1,4 +1,4 @@
-import MlkitOcr from 'rn-mlkit-ocr';
+import { NativeModules } from 'react-native';
 
 import { extractGlucoseValue } from '../utils/glucoseOcrParser';
 
@@ -7,12 +7,19 @@ export type GlucoseOcrResult = {
   recognizedText: string;
 };
 
+type TesseractOcrNativeModule = {
+  recognize(imageUri: string): Promise<string>;
+};
+
+const TesseractOcr = NativeModules.TesseractOcr as
+  | TesseractOcrNativeModule
+  | undefined;
+
 /**
- * Распознаёт текст на фотографии глюкометра
- * и пытается извлечь из него значение глюкозы.
+ * Распознаёт показание глюкометра с помощью Tesseract.
  *
- * Распознавание выполняется локально на устройстве
- * с помощью Google ML Kit.
+ * Изображение передаётся в нативный Android-модуль,
+ * который выполняет предварительную обработку и OCR.
  */
 export async function recognizeGlucoseFromImage(
   imageUri: string,
@@ -21,9 +28,13 @@ export async function recognizeGlucoseFromImage(
     throw new Error('Не указан URI фотографии.');
   }
 
-  const result = await MlkitOcr.recognizeText(imageUri, 'latin');
+  if (!TesseractOcr) {
+    throw new Error(
+      'Модуль Tesseract OCR недоступен. Пересобери Android-приложение.',
+    );
+  }
 
-  const recognizedText = result.text ?? '';
+  const recognizedText = await TesseractOcr.recognize(imageUri);
 
   return {
     value: extractGlucoseValue(recognizedText),

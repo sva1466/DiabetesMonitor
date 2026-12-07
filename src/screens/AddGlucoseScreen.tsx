@@ -9,8 +9,8 @@ import {
   Text as RNText,
   PermissionsAndroid,
 } from 'react-native';
-import { useRef, useState, useEffect } from 'react';
-import { ChevronDown, Camera } from 'lucide-react-native';
+import { useRef, useState } from 'react';
+import { ChevronDown, Camera, Image as ImageIcon } from 'lucide-react-native';
 import ImagePicker from 'react-native-image-crop-picker';
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -26,8 +26,6 @@ import {
 } from '../services/glucoseService';
 
 import { recognizeGlucoseFromImage } from '../services/glucoseOcrService';
-import { processGlucoseImage } from '../utils/glucoseImageProcessor';
-import { diagnoseSevenSegmentImage } from '../utils/sevenSegmentDiagnostics';
 
 import {
   MAX_GLUCOSE,
@@ -38,13 +36,10 @@ import {
 
 type Props = NativeStackScreenProps<RootStackParamList, 'AddGlucose'>;
 
-// false — съёмка камерой.
-// true — выбор готового фото из галереи (удобно для тестов на эмуляторе).
+// Источник фотографии для OCR:
+// true  — галерея (удобно для тестирования на эмуляторе);
+// false — камера.
 const USE_GALLERY_FOR_TESTING = true;
-
-// true — при неудаче показывать сырой текст ML Kit (только для диагностики).
-// Перед сдачей работы установить false.
-const SHOW_OCR_DEBUG_TEXT = false;
 
 const TAG_OPTIONS: {
   label: string;
@@ -96,7 +91,6 @@ async function requestCameraPermission(): Promise<boolean> {
   }
 
   const permission = PermissionsAndroid.PERMISSIONS.CAMERA;
-
   const hasPermission = await PermissionsAndroid.check(permission);
 
   if (hasPermission) {
@@ -114,7 +108,7 @@ async function requestCameraPermission(): Promise<boolean> {
   return result === PermissionsAndroid.RESULTS.GRANTED;
 }
 
-// Проверяем, отменил ли пользователь выбор фотографии или обрезку.
+// Проверяем, отменил ли пользователь выбор или обрезку фотографии.
 function isPickerCancelled(error: unknown): boolean {
   if (typeof error === 'object' && error !== null && 'code' in error) {
     return error.code === 'E_PICKER_CANCELLED';
@@ -123,13 +117,13 @@ function isPickerCancelled(error: unknown): boolean {
   return false;
 }
 
-// Сообщение об ошибке библиотеки камеры и обрезки.
+// Сообщение об ошибке получения или обработки фотографии.
 function getPickerErrorMessage(error: unknown): string {
   if (typeof error === 'object' && error !== null && 'code' in error) {
     const code = error.code;
 
     if (code === 'E_PERMISSION_MISSING') {
-      return 'Нет доступа к камере. Разрешите доступ в настройках телефона или введите значение вручную.';
+      return 'Нет доступа к камере или галерее. Разрешите доступ в настройках телефона или введите значение вручную.';
     }
 
     if (code === 'E_CAMERA_IS_NOT_AVAILABLE') {
@@ -137,7 +131,7 @@ function getPickerErrorMessage(error: unknown): string {
     }
   }
 
-  return 'Не удалось получить или обрезать фотографию. Введите значение вручную.';
+  return 'Не удалось получить или обработать фотографию. Введите значение вручную.';
 }
 
 // Универсальный переключатель для вариантов выбора.
@@ -202,18 +196,15 @@ function AddGlucoseScreen({ navigation }: Props) {
   const [insulinUnits, setInsulinUnits] = useState('');
   const [insulinType, setInsulinType] = useState<InsulinType | null>(null);
 
-  // Управляет отображением дополнительных полей.
   const [isAdditionalInfoVisible, setIsAdditionalInfoVisible] = useState(false);
 
-  // Этап распознавания: ожидание, открытие камеры, обработка фото.
   const [ocrStatus, setOcrStatus] = useState<
     'idle' | 'opening_camera' | 'recognizing'
   >('idle');
 
-  // Сообщение о результате распознавания (успех или ошибка).
   const [ocrMessage, setOcrMessage] = useState<string | null>(null);
 
-  // Защита от повторного запуска до завершения текущей операции.
+  // Защита от повторного запуска OCR.
   const isBusyRef = useRef(false);
 
   const isOcrBusy = ocrStatus !== 'idle';
@@ -225,8 +216,7 @@ function AddGlucoseScreen({ navigation }: Props) {
   const handleGlucoseChange = (text: string) => {
     setGlucoseValue(sanitizeGlucoseInput(text));
 
-    // Если пользователь меняет значение вручную,
-    // источником измерения становится ручной ввод.
+    // При ручном изменении значения источник становится manual.
     setMeasurementSource('manual');
     setOcrMessage(null);
   };
@@ -241,7 +231,7 @@ function AddGlucoseScreen({ navigation }: Props) {
   };
 
   /**
-   * Получает фотографию через камеру или галерею,
+   * Получает фотографию из галереи или камеры,
    * открывает редактор обрезки, передаёт изображение в OCR
    * и заполняет поле глюкозы.
    *
@@ -257,7 +247,7 @@ function AddGlucoseScreen({ navigation }: Props) {
     setOcrStatus('opening_camera');
 
     try {
-      // Перед открытием камеры проверяем разрешение Android.
+      // Разрешение камеры требуется только при использовании камеры.
       if (!USE_GALLERY_FOR_TESTING) {
         const hasCameraPermission = await requestCameraPermission();
 
@@ -269,20 +259,26 @@ function AddGlucoseScreen({ navigation }: Props) {
         }
       }
 
-      const pickerOptions = {
-        mediaType: 'photo' as const,
-        cropping: true,
-        freeStyleCropEnabled: true,
-        compressImageQuality: 0.9,
-        cropperToolbarTitle: 'Выделите дисплей глюкометра',
-        cropperChooseText: 'Использовать фото',
-        cropperCancelText: 'Отмена',
-      };
-
-      // Получаем фотографию и открываем редактор обрезки.
+      // Выбираем источник изображения.
       const image = USE_GALLERY_FOR_TESTING
-        ? await ImagePicker.openPicker(pickerOptions)
-        : await ImagePicker.openCamera(pickerOptions);
+        ? await ImagePicker.openPicker({
+            mediaType: 'photo',
+            cropping: true,
+            freeStyleCropEnabled: true,
+            compressImageQuality: 0.9,
+            cropperToolbarTitle: 'Выделите дисплей глюкометра',
+            cropperChooseText: 'Использовать фото',
+            cropperCancelText: 'Отмена',
+          })
+        : await ImagePicker.openCamera({
+            mediaType: 'photo',
+            cropping: true,
+            freeStyleCropEnabled: true,
+            compressImageQuality: 0.9,
+            cropperToolbarTitle: 'Выделите дисплей глюкометра',
+            cropperChooseText: 'Использовать фото',
+            cropperCancelText: 'Отмена',
+          });
 
       if (!image.path) {
         setOcrMessage(
@@ -291,56 +287,37 @@ function AddGlucoseScreen({ navigation }: Props) {
         return;
       }
 
-      // Обрабатываем фотографию средствами Skia.
       setOcrStatus('recognizing');
 
-      const processedImage = await processGlucoseImage(image.path);
-
-      // Исследуем расположение сегментов на дисплее.
-      diagnoseSevenSegmentImage(
-        processedImage.grayscale,
-        processedImage.width,
-        processedImage.height,
-      );
-
-      // Пока сохраняем прежний OCR для сравнения результатов.
       const ocrResult = await recognizeGlucoseFromImage(image.path);
+
+      if (__DEV__) {
+        console.log('OCR raw text:', ocrResult.recognizedText);
+        console.log('OCR extracted value:', ocrResult.value);
+      }
+
       const recognizedValue = ocrResult.value;
 
-      // Проверяем, удалось ли извлечь значение
-      // и соответствует ли оно допустимому диапазону.
+      // Проверяем результат распознавания и допустимый диапазон.
       if (
         recognizedValue === null ||
         parseGlucoseValue(recognizedValue) === null
       ) {
-        if (__DEV__) {
-          console.log(
-            'Распознанный текст глюкометра:',
-            ocrResult.recognizedText,
-          );
-        }
-
-        if (SHOW_OCR_DEBUG_TEXT) {
-          Alert.alert(
-            'Отладка OCR',
-            `Распознанный текст:\n${ocrResult.recognizedText || '(пусто)'}`,
-          );
-        }
-
         setOcrMessage(
-          'Не удалось уверенно распознать значение. Введите его вручную.',
+          'Не удалось распознать допустимое значение глюкозы. Введите его вручную.',
         );
         return;
       }
 
-      // Подставляем значение в существующее поле ввода.
+      // Подставляем результат в поле ввода.
+      // Пользователь должен проверить и подтвердить значение самостоятельно.
       setGlucoseValue(sanitizeGlucoseInput(recognizedValue));
       setMeasurementSource('ocr');
+
       setOcrMessage(
-        `Распознано: ${recognizedValue} ммоль/л. Сверьте с экраном глюкометра и при необходимости исправьте.`,
+        `Распознано: ${recognizedValue} ммоль/л. Сверьте значение с экраном глюкометра и при необходимости исправьте.`,
       );
     } catch (error) {
-      // Закрытие камеры или редактора обрезки не является ошибкой.
       if (isPickerCancelled(error)) {
         return;
       }
@@ -390,8 +367,6 @@ function AddGlucoseScreen({ navigation }: Props) {
         insulinType,
       });
 
-      // Возвращаемся на главный экран
-      // и удаляем предыдущие экраны из стека.
       navigation.popToTop();
     } catch (error) {
       console.error('Ошибка сохранения измерения:', error);
@@ -425,7 +400,7 @@ function AddGlucoseScreen({ navigation }: Props) {
             </Text>
           </View>
 
-          {/* Распознавание значения камерой */}
+          {/* Распознавание значения по фотографии */}
           <Pressable
             onPress={handleRecognizeWithCamera}
             disabled={isOcrBusy}
@@ -437,15 +412,19 @@ function AddGlucoseScreen({ navigation }: Props) {
           >
             {ocrStatus === 'recognizing' ? (
               <ActivityIndicator size="small" color="#64748B" />
+            ) : USE_GALLERY_FOR_TESTING ? (
+              <ImageIcon size={21} color="#64748B" />
             ) : (
               <Camera size={21} color="#64748B" />
             )}
 
             <RNText className="ml-3 font-semibold text-text">
               {ocrStatus === 'opening_camera'
-                ? 'Открытие камеры...'
+                ? 'Открытие источника фото...'
                 : ocrStatus === 'recognizing'
                 ? 'Распознавание...'
+                : USE_GALLERY_FOR_TESTING
+                ? 'Выбрать фото из галереи'
                 : 'Распознать камерой'}
             </RNText>
           </Pressable>

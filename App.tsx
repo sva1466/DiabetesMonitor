@@ -15,15 +15,20 @@ function App() {
   const [initializationError, setInitializationError] = useState(false);
 
   useEffect(() => {
-    initializePatient()
-      .then(() => {
-        setIsInitialized(true);
+    const initializeApp = async () => {
+      try {
+        await initializePatient();
+
         console.log('Профиль пациента инициализирован');
-      })
-      .catch(error => {
+
+        setIsInitialized(true);
+      } catch (error) {
         console.error('Ошибка инициализации профиля:', error);
         setInitializationError(true);
-      });
+      }
+    };
+
+    initializeApp();
   }, []);
 
   return (

@@ -1,27 +1,33 @@
+/**
+ * Извлекает предполагаемое значение глюкозы из результата OCR.
+ *
+ * Поддерживаемые варианты:
+ *   "12.0" -> "12.0"
+ *   "12,0" -> "12.0"
+ *   "120"  -> "12.0"
+ *   "38"   -> "3.8"
+ *
+ * Неоднозначные и некорректные результаты отклоняются.
+ */
 export function extractGlucoseValue(text: string): string | null {
-  if (!text.trim()) {
+  const normalized = text.trim().replace(',', '.');
+
+  if (!normalized) {
     return null;
   }
 
-  // Разделяем распознанный текст на отдельные строки.
-  const lines = text.split(/\r?\n/);
-
-  const candidates: string[] = [];
-
-  for (const line of lines) {
-    const normalizedLine = line.trim().replace(',', '.');
-
-    // Ищем строку, содержащую только число,
-    // например 5.5, 6.4 или 12.3.
-    if (/^\d{1,2}\.\d$/.test(normalizedLine)) {
-      candidates.push(normalizedLine);
-    }
+  // Вариант 1: OCR уже распознал десятичную точку.
+  if (/^\d{1,2}\.\d$/.test(normalized)) {
+    return normalized;
   }
 
-  // Не выбираем значение, если найдено несколько кандидатов.
-  if (candidates.length !== 1) {
-    return null;
+  // Вариант 2: дисплей отображает число без распознанной точки.
+  // Для Gmate Life используется формат с одной цифрой после точки.
+  if (/^\d{2,3}$/.test(normalized)) {
+    return `${normalized.slice(0, -1)}.${normalized.slice(-1)}`;
   }
 
-  return candidates[0];
+  // Любые посторонние символы, пробелы внутри числа
+  // или несколько строк считаются неоднозначным результатом.
+  return null;
 }

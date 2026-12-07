@@ -145,5 +145,68 @@ export const migrations = schemaMigrations({
         }),
       ],
     },
+
+    {
+      toVersion: 4,
+      steps: [
+        // Создаём таблицу сохранённых прогнозов.
+        createTable({
+          name: 'glucose_predictions',
+          columns: [
+            {
+              name: 'probability_30_60',
+              type: 'number',
+            },
+            {
+              name: 'probability_60_120',
+              type: 'number',
+            },
+            {
+              name: 'probability_120_240',
+              type: 'number',
+            },
+            {
+              name: 'calculated_at',
+              type: 'number',
+            },
+            {
+              name: 'measured_at',
+              type: 'number',
+            },
+            {
+              name: 'input_measurement_ids',
+              type: 'string',
+            },
+            {
+              name: 'is_demo',
+              type: 'boolean',
+            },
+            {
+              name: 'patient_id',
+              type: 'string',
+              isOptional: true,
+              isIndexed: true,
+            },
+          ],
+        }),
+      ],
+    },
+
+    {
+      toVersion: 5,
+      steps: [
+        // Добавляем снимок исходных данных прогноза.
+        addColumns({
+          table: 'glucose_predictions',
+          columns: [
+            {
+              name: 'input_snapshot',
+              type: 'string',
+              isOptional: true,
+            },
+          ],
+        }),
+      ],
+    },
   ],
 });

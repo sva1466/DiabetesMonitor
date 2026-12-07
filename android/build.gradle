@@ -32,6 +32,10 @@ allprojects {
                 includeGroupByRegex("com\\.facebook\\.hermes.*")
             }
         }
+
+        maven {
+            url = uri("https://jitpack.io")
+        }
     }
 }
 

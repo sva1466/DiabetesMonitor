@@ -36,9 +36,10 @@ import {
 
 import { getGlucoseTagLabel } from '../utils/glucoseLabels';
 
-import { Badge, Button, Card, Text } from '../components/ui';
+import { Button, Badge, Card, Text } from '../components/ui';
 
 import GlucoseChart from '../components/GlucoseChart';
+import GlucosePredictionCard from '../components/GlucosePredictionCard';
 
 // Доступные периоды фильтрации
 type HistoryFilter = 'all' | 'today' | '7days' | '30days';
@@ -545,6 +546,9 @@ function HistoryScreen() {
                   isToday={selectedFilter === 'today'}
                 />
               </Card>
+
+              {/* Оценка риска гипогликемии */}
+              <GlucosePredictionCard />
 
               {/* Заголовок списка */}
               <Text variant="body" className="mb-3 font-semibold">
